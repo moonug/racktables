@@ -44,6 +44,11 @@ $secret = "<?php\n"
 	. '$pdo_dsn = ' . var_export ($dsn, TRUE) . ";\n"
 	. '$db_username = ' . var_export ($db_user, TRUE) . ";\n"
 	. '$db_password = ' . var_export ($db_password, TRUE) . ";\n";
+# Optional authentication source override, e.g. RT_USER_AUTH_SRC=httpd when
+# the web server (oauth2-proxy) sets REMOTE_USER and local passwords are off.
+$user_auth_src = trim (rtEnv ('RT_USER_AUTH_SRC'));
+if ($user_auth_src !== '')
+	$secret .= '$user_auth_src = ' . var_export ($user_auth_src, TRUE) . ";\n";
 if (! @mkdir (dirname ($secret_file), 0750, TRUE) && ! is_dir (dirname ($secret_file)))
 	rtFail ("cannot create " . dirname ($secret_file));
 if (file_put_contents ($secret_file, $secret) === FALSE)
