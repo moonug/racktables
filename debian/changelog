@@ -1,3 +1,10 @@
+racktables (0.22.1.1) unstable; urgency=medium
+
+  * Fork release on top of upstream 0.22.1, numbered upstream.patch.
+  * Merge upstream/master, including the CVE-2026-74910 installer fixes.
+
+ -- RackTables Maintainers <moonug@gmail.com>  Sun, 20 Dec 2026 22:18:25 +0300
+
 racktables (0.22.1) unstable; urgency=medium
 
   * Fork of RackTables based on upstream 0.22.1 with additional fixes.

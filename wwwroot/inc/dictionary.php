@@ -4,15 +4,15 @@
 # framework. See accompanying file "COPYING" for the full copyright and
 # licensing information.
 
-function buildInsert ($vlist)
+// Calling this function twice in the same process is legal (the upgrade
+// test does that), so the buildInsert helper lives at the file scope.
+function buildInsert (array $vlist): string
 {
-	$ret= 'INSERT INTO Dictionary (dict_key, chapter_id, dict_value, dict_sticky) VALUES ';
-	$ret .= implode (', ', $vlist);
-	return $ret;
+	return 'INSERT INTO Dictionary (dict_key, chapter_id, dict_value, dict_sticky) ' .
+		'VALUES ' . implode (', ', $vlist);
 }
 
-// Calling this function twice in the same process is legal (the upgrade
-// test does that), so the buildInsert helper above lives at the file scope.
+
 function reloadDictionary ($rows_per_query = 25)
 {
 	global $dictionary;

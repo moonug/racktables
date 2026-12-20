@@ -4,10 +4,18 @@
 # framework. See accompanying file "COPYING" for the full copyright and
 # licensing information.
 
+function hijacked (string $reason): void
+{
+	echo '<h2 class=trerror>Error: installer hijacking detected!</h2>';
+	echo "({$reason})<br><br>";
+	echo 'Stop!  Verify the above diagnostics and check the web server ' .
+		'access log for any unauthorised activity before retrying.<br>';
+}
+
 function renderInstallerHTML()
 {
 $stepfunc[1] = 'not_already_installed';
-$stepfunc[2] = 'platform_is_ok';
+$stepfunc[2] = 'check_platform';
 $stepfunc[3] = 'init_config';
 $stepfunc[4] = 'check_config_access';
 $stepfunc[5] = 'init_database_static';
@@ -56,13 +64,26 @@ ENDOFTEXT;
 echo "<h1>${title}</h1><p>";
 
 echo "</p><form method=post>\n";
-$testres = $stepfunc[$step] ();
+
+// To reduce the space for TOCTOU, use an advisory lock to make sure at most
+// one installer step function is running at any time on the web server.
+if ((FALSE !== $lock = @fopen (__FILE__, 'r')) && flock ($lock, LOCK_EX))
+{
+	$testres = $stepfunc[$step] ();
+	flock ($lock, LOCK_UN);
+}
+else
+{
+	echo 'Error: failed to acquire a mutex!';
+	$testres = FALSE;
+}
+
 if ($testres)
 {
 	$next_step = $step + 1;
 	echo "<br><input type=submit value='proceed'>";
 }
-else
+elseif ($testres === FALSE)
 {
 	$next_step = $step;
 	echo "<br><input type=submit value='retry'>";
@@ -90,6 +111,17 @@ function not_already_installed()
 	}
 }
 
+function check_platform ()
+{
+	global $path_to_secret_php;
+
+	clearstatcache (TRUE, $path_to_secret_php);
+	if (! file_exists ($path_to_secret_php) || ! filesize ($path_to_secret_php))
+		return platform_is_ok();
+	echo 'Error: return to step 1.<br>';
+	return FALSE;
+}
+
 // Test that the web-server can write to the configuration file.
 // If so, prompt for the DB connection parameters and test
 // the connection. Do not save the parameters into the configuration
@@ -97,6 +129,17 @@ function not_already_installed()
 // next steps until a working configuration file is in place.
 function init_config ()
 {
+	function html_input_safe (string $s): string
+	{
+		return htmlspecialchars ($s, ENT_QUOTES, 'UTF-8');
+	}
+
+	// Make a string safe to use within single quotes in generated PHP code.
+	function php_single_quoted_safe (string $s): string
+	{
+		return addcslashes ($s, '\'\\');
+	}
+
 	function print_form
 	(
 		$use_tcp = TRUE,
@@ -108,6 +151,12 @@ function init_config ()
 		$password = ''
 	)
 	{
+		$tcp_host = html_input_safe ($tcp_host);
+		$tcp_port = html_input_safe ($tcp_port);
+		$unix_socket = html_input_safe ($unix_socket);
+		$database = html_input_safe ($database);
+		$username = html_input_safe ($username);
+		$password = html_input_safe ($password);
 		echo "<input type=hidden name=save_config value=1>\n";
 		echo '<h3>Server-side MySQL setup of the database:</h3><div align=left><pre class=trok>';
 		echo "mysql&gt;\nCREATE DATABASE racktables_db CHARACTER SET utf8 COLLATE utf8_general_ci;\n";
@@ -133,6 +182,12 @@ function init_config ()
 		echo '</table>';
 	}
 	global $path_to_secret_php;
+	clearstatcache (TRUE, $path_to_secret_php);
+	if (file_exists ($path_to_secret_php) && filesize ($path_to_secret_php))
+	{
+		hijacked ('The <tt>secret.php</tt> file already has contents.');
+		return FALSE;
+	}
 	if (!is_writable ($path_to_secret_php))
 	{
 		echo "The $path_to_secret_php file is not writable by web-server. Make sure it is.";
@@ -226,7 +281,7 @@ function init_config ()
 			$_REQUEST['mysql_password']
 		);
 		echo "<h2 class=trerror>Database connection failed. Check parameters and try again.</h2>\n";
-		echo "PDO DSN: <tt class=trwarning>${pdo_dsn}</tt><br>";
+		printf ('PDO DSN: <tt class=trwarning>%s</tt><br>', html_input_safe ($pdo_dsn));
 		return FALSE;
 	}
 
@@ -237,9 +292,9 @@ function init_config ()
 		return FALSE;
 	}
 	fwrite ($conf, "<?php\n# This file has been generated automatically by RackTables installer.\n");
-	fwrite ($conf, "\$pdo_dsn = '${pdo_dsn}';\n");
-	fwrite ($conf, "\$db_username = '" . $_REQUEST['mysql_username'] . "';\n");
-	fwrite ($conf, "\$db_password = '" . $_REQUEST['mysql_password'] . "';\n\n");
+	fwrite ($conf, "\$pdo_dsn = '" . php_single_quoted_safe ($pdo_dsn) . "';\n");
+	fwrite ($conf, "\$db_username = '" . php_single_quoted_safe ($_REQUEST['mysql_username']) . "';\n");
+	fwrite ($conf, "\$db_password = '" . php_single_quoted_safe ($_REQUEST['mysql_password']) . "';\n\n");
 	fwrite ($conf, <<<'ENDOFTEXT'
 # Set this if you need to override the default plugins directory.
 #$racktables_plugins_dir = '/path/to/plugins';
@@ -324,7 +379,7 @@ function check_config_access()
 	echo 'Please set ownership (<tt>chown</tt>) and/or permissions (<tt>chmod</tt>) ';
 	echo "of <tt>${path_to_secret_php}</tt> on the server filesystem as follows:";
 	echo '<div align=left><ul>';
-	echo '<li>The file MUST NOT be writable by the httpd process.</li>';
+	echo '<li><strong>The file MUST NOT be writable by the httpd process.</strong></li>';
 	echo '<li>The file MUST be readable by the httpd process.</li>';
 	echo '<li>The file should not be readable by anyone except the httpd process.</li>';
 	echo '<li>The file should not be writable by anyone.</li>';
@@ -365,9 +420,7 @@ function init_database_static ()
 	unset ($result);
 	if (count ($tables))
 	{
-		echo 'Your database is already holding ' . count ($tables);
-		echo ' tables, so I will stop here and let you check it yourself.<br>';
-		echo 'There is some important data there probably.<br>';
+		hijacked ('The database already contains some tables.');
 		return FALSE;
 	}
 	echo 'Initializing the database...<br>';
@@ -434,19 +487,22 @@ function init_database_dynamic ()
 {
 	connect_to_db_or_die();
 	global $dbxlink;
+
+	$result = $dbxlink->query ('SELECT COUNT(user_id) FROM UserAccount WHERE user_id = 1');
+	$nrecs = $result->fetch (PDO::FETCH_COLUMN);
+	$result->closeCursor();
+	if ($nrecs)
+	{
+		hijacked ('The administrator account already exists.');
+		return FALSE;
+	}
+
 	if (! isset ($_REQUEST['password']) || empty ($_REQUEST['password']))
 	{
-		$result = $dbxlink->query ('select count(user_id) from UserAccount where user_id = 1');
-		$row = $result->fetch (PDO::FETCH_NUM);
-		$nrecs = $row[0];
-		$result->closeCursor();
-		if (!$nrecs)
-		{
-			echo '<table border=1>';
-			echo '<caption>Administrator password not set</caption>';
-			echo '<tr><td><input type=password name=password></td></tr>';
-			echo '</table>';
-		}
+		echo '<table border=1>';
+		echo '<caption>Administrator password not set</caption>';
+		echo '<tr><td><input type=password name=password></td></tr>';
+		echo '</table>';
 		return FALSE;
 	}
 	else
@@ -463,12 +519,18 @@ function init_database_dynamic ()
 
 function congrats ()
 {
-	echo 'Congratulations! RackTables installation is complete. After pressing Proceed you will ';
-	echo 'enter the system. Authenticate with <strong>admin</strong> username.<br>RackTables project has a ';
+	echo 'Congratulations! RackTables installation is complete. ';
+	echo '<p class=trwarning>Please remove the file ' .
+		'<tt>wwwroot/inc/install.php</tt> from the web server now.</p>';
+	echo "<p>Then access the installed RackTables <b><a href='{$_SERVER['PHP_SELF']}'>here</a></b> " .
+		"and authenticate as user \"admin\" using the password from the previous step.</p>";
+	echo 'RackTables project has a ';
 	echo "<a href='https://wiki.racktables.org/index.php?title=RackTablesAdminGuide'>";
 	echo "wiki</a> and a ";
 	echo "<a href='https://www.freelists.org/list/racktables-users'>mailing list</a> for users. Have fun.<br>";
-	return TRUE;
+	// Do not show a form submission button: it will not work after this
+	// file has been deleted.
+	return NULL;
 }
 
 function get_pseudo_file ($name)
