@@ -406,55 +406,88 @@ function stringTrace ($trace)
 	return $ret;
 }
 
-function printPDOException ($e)
+// A backtrace prints the arguments of every function it passes, an SQL error
+// prints the query, and the request dump prints the submitted password: all of
+// this belongs in the log, not in the response of an anonymous request. The
+// debug_mode option of secret.php is the existing switch for detailed reports.
+function exceptionDetailAllowed ()
 {
-	header ('HTTP/1.1 500 Internal Server Error');
-	header ('Content-Type: text/html; charset=UTF-8');
+	global $debug_mode;
+	return isCLIMode () || (isset ($debug_mode) && $debug_mode);
+}
+
+function exceptionHead ($title)
+{
+	// an exception often happens after the page has started, where header()
+	// would only add a PHP warning to the output
+	if (! headers_sent ())
+	{
+		header ('HTTP/1.1 500 Internal Server Error');
+		header ('Content-Type: text/html; charset=UTF-8');
+	}
 	echo '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">' . "\n";
 	echo '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">' . "\n";
-	echo "<head><title>PDOException</title>\n";
+	echo "<head><title>${title}</title>\n";
 	echo "<link rel=stylesheet type='text/css' href='?module=chrome&uri=css/pi.css' />\n";
 	echo "<link rel=icon href='?module=chrome&uri=pix/favicon.ico' type='image/x-icon' />\n";
 	echo '</head><body>';
-	echo '<h2>PDOException</h2><code>' . $e->getMessage() . '</code> (<code>' . $e->getCode() . '</code>)';
-	echo '<p>at file <code>' . $e->getFile() . '</code>, line <code>' . $e->getLine() . '</code></p><pre>';
-	echo stringTrace ($e->getTrace());
+}
+
+function printExceptionSummary ()
+{
+	echo '<p>The error log on the server has the details. Set debug_mode in secret.php ' .
+		'to have them displayed here.</p>';
+}
+
+function printExceptionDetail ($e)
+{
+	echo '<code>' . htmlspecialchars ($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</code>' .
+		' (<code>' . $e->getCode() . '</code>)';
+	echo '<p>at file <code>' . htmlspecialchars ($e->getFile(), ENT_QUOTES, 'UTF-8') .
+		'</code>, line <code>' . $e->getLine() . '</code></p><pre>';
+	echo htmlspecialchars (stringTrace ($e->getTrace()), ENT_QUOTES, 'UTF-8');
 	echo '</pre>';
-	echo '<h2>Error info:</h2>';
-	echo '<pre>';
-	print_r ($e->errorInfo);
-	echo '</pre>';
-	echo '<h2>Parameters:</h2>';
-	echo '<h3>GET</h3>';
+	if (isset ($e->errorInfo))
+		echo '<h2>Error info:</h2><pre>' . htmlspecialchars (print_r ($e->errorInfo, TRUE), ENT_QUOTES, 'UTF-8') . '</pre>';
+	echo '<h2>Parameters:</h2><h3>GET</h3>';
 	dumpArray ($_GET);
 	echo '<h3>POST</h3>';
 	dumpArray ($_POST);
 	echo '<h3>COOKIE</h3>';
 	dumpArray ($_COOKIE);
+}
+
+function logException ($e)
+{
+	error_log (get_class ($e) . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine() .
+		"\n" . stringTrace ($e->getTrace()) . (isset ($e->errorInfo) ? "\n" . print_r ($e->errorInfo, TRUE) : ''));
+}
+
+function printPDOException ($e)
+{
+	exceptionHead ('PDOException');
+	echo '<h2>PDOException</h2>';
+	if (exceptionDetailAllowed ())
+		printExceptionDetail ($e);
+	else
+	{
+		logException ($e);
+		printExceptionSummary ();
+	}
 	echo '</body></html>';
 }
 
 function printGenericException ($e)
 {
-	header('HTTP/1.1 500 Internal Server Error');
-	header ('Content-Type: text/html; charset=UTF-8');
-	echo '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">' . "\n";
-	echo '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">' . "\n";
-	echo "<head><title> Exception </title>\n";
-	echo "<link rel=stylesheet type='text/css' href='?module=chrome&uri=css/pi.css' />\n";
-	echo "<link rel=icon href='?module=chrome&uri=pix/favicon.ico' type='image/x-icon' />\n";
-	echo '</head> <body>';
-	echo '<h2>Uncaught exception: ' . get_class ($e) . '</h2><code>' . $e->getMessage() . '</code> (<code>' . $e->getCode() . '</code>)';
-	echo '<p>at file <code>' . $e->getFile() . '</code>, line <code>' . $e->getLine() . '</code></p><pre>';
-	echo stringTrace ($e->getTrace());
-	echo '</pre>';
-	echo '<h2>Parameters:</h2>';
-	echo '<h3>GET</h3>';
-	dumpArray ($_GET);
-	echo '<h3>POST</h3>';
-	dumpArray ($_POST);
-	echo '<h3>COOKIE</h3>';
-	dumpArray ($_COOKIE);
+	exceptionHead ('Exception');
+	echo '<h2>Uncaught exception: ' . htmlspecialchars (get_class ($e), ENT_QUOTES, 'UTF-8') . '</h2>';
+	if (exceptionDetailAllowed ())
+		printExceptionDetail ($e);
+	else
+	{
+		logException ($e);
+		printExceptionSummary ();
+	}
 	echo '</body></html>';
 }
 
