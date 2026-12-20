@@ -61,7 +61,7 @@ if (! isset ($local_staticdir)) // the directory where RT will search static fil
 // (re)connects to DB, stores PDO object in $dbxlink global var
 function connectDB()
 {
-	global $dbxlink, $pdo_dsn, $db_username, $db_password, $pdo_bufsize, $pdo_ssl_key, $pdo_ssl_cert, $pdo_ssl_ca, $pdo_class;
+	global $dbxlink, $pdo_dsn, $db_username, $db_password, $pdo_bufsize, $pdo_ssl_key, $pdo_ssl_cert, $pdo_ssl_ca, $pdo_class, $debug_mode;
 	$dbxlink = NULL;
 	$drvoptions = array
 	(
@@ -92,7 +92,11 @@ function connectDB()
 	}
 	catch (PDOException $e)
 	{
-		throw new RackTablesError ("Database connection failed:\n\n" . $e->getMessage(), RackTablesError::INTERNAL);
+		// The PDO message names the database account and host, so it is logged
+		// rather than shown to whoever opened the page.
+		error_log ('Database connection failed: ' . $e->getMessage());
+		throw new RackTablesError ('Database connection failed' .
+			(isset ($debug_mode) && $debug_mode ? ":\n\n" . $e->getMessage() : '.'), RackTablesError::INTERNAL);
 	}
 }
 
