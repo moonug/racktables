@@ -50,6 +50,16 @@ function assertHTTPCredentialsReceived()
 		throw new RackTablesError ('', RackTablesError::NOT_AUTHENTICATED);
 }
 
+// A rejected credential is the only visible sign that someone is guessing
+// passwords and nothing else here records it. The line has fixed keys and stays
+// a single line, so that log scanners (fail2ban and friends) can match it.
+function logAuthFailure ($username)
+{
+	$strip = '/[\x00-\x1f\x7f]/';
+	error_log ('auth-fail: user=' . preg_replace ($strip, '', mb_substr ((string) $username, 0, 100)) .
+		' ip=' . (isset ($_SERVER['REMOTE_ADDR']) ? preg_replace ($strip, '', $_SERVER['REMOTE_ADDR']) : '-'));
+}
+
 // This function ensures that the web-interface does not continue without legitimate
 // username and password (also make sure that both are present, this
 // is especially useful for LDAP auth code to not deceive itself with
@@ -89,17 +99,26 @@ function authenticate ()
 	{
 		$userinfo = constructUserCell ($remote_username);
 		if ($require_local_account && ! isset ($userinfo['user_id']))
+		{
+			logAuthFailure ($remote_username);
 			throw new RackTablesError ('', RackTablesError::NOT_AUTHENTICATED);
+		}
 	}
 	// Phase 4. Do the method-specific authentication.
 	if ((! isset ($script_mode) || ! $script_mode) && ! call_auth_method_op ($user_auth_src, 'authenticate', $userinfo))
+	{
+		logAuthFailure ($remote_username);
 		throw new RackTablesError ('', RackTablesError::NOT_AUTHENTICATED);
+	}
 	// Phase 5. Handle local account requirement. Again.
 	if (! isset ($userinfo))
 	{
 		$userinfo = constructUserCell ($remote_username);
 		if ($require_local_account && ! isset ($userinfo['user_id']))
+		{
+			logAuthFailure ($remote_username);
 			throw new RackTablesError ('', RackTablesError::NOT_AUTHENTICATED);
+		}
 	}
 	// Phase 6. Pull user tags into security context, set $remote_displayname
 	$user_given_tags = $userinfo['etags'];

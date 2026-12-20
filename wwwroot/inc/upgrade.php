@@ -1533,6 +1533,8 @@ function renderUpgraderHTML()
 		!authenticate_admin ($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'])
 	)
 	{
+		if (isset ($_SERVER['PHP_AUTH_USER']) && $_SERVER['PHP_AUTH_USER'] != '')
+			logAuthFailure ($_SERVER['PHP_AUTH_USER']);
 		header ('WWW-Authenticate: Basic realm="RackTables upgrade"');
 		header ('HTTP/1.0 401 Unauthorized');
 		echo <<<'ENDOFTEXT'
