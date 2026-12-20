@@ -227,7 +227,10 @@ function getDBUpgradePath ($v1, $v2)
 		'0.21.5',
 		'0.22.0',
 		'0.22.1',
-		'0.22.2',
+		// The fork is versioned as "upstream.patch": 0.22.1.1 is our work on top
+		// of upstream 0.22.1, so that upstream's own 0.22.2 can be merged later
+		// without two upgrade batches sharing one ID.
+		'0.22.1.1',
 	);
 	if (! in_array ($v1, $versionhistory) || ! in_array ($v2, $versionhistory))
 		return NULL;
@@ -1394,14 +1397,14 @@ INSERT INTO `Config` (varname, varvalue, vartype, emptyok, is_hidden, is_userdef
 			$query[] = "UPDATE Config SET varvalue = '0.22.0' WHERE varname = 'DB_VERSION'";
 			break;
 		case '0.22.1':
-			// 0.21.0 already inserts this row in the 0.21.x -> 0.22.x path;
-			// installs from the 0.22.0 dump (or upstream-based installs) lack it.
-			$query[] = "INSERT IGNORE INTO `Config` (varname, varvalue, vartype, emptyok, is_hidden, is_userdefined, description) VALUES ('8021Q_DELETE_ON_PULL_LISTSRC', 'false', 'string', 'yes', 'no', 'no', 'List source: switch devices which are allowed to lose switchports on 802.1Q pull')";
 			$query[] = "UPDATE Config SET varvalue = '0.22.1' WHERE varname = 'DB_VERSION'";
 			break;
-		case '0.22.2':
+		case '0.22.1.1':
+			// 0.21.0 already inserts the first row in the 0.21.x -> 0.22.x path;
+			// installs from the 0.22.x dumps (or upstream-based installs) lack it.
+			$query[] = "INSERT IGNORE INTO `Config` (varname, varvalue, vartype, emptyok, is_hidden, is_userdefined, description) VALUES ('8021Q_DELETE_ON_PULL_LISTSRC', 'false', 'string', 'yes', 'no', 'no', 'List source: switch devices which are allowed to lose switchports on 802.1Q pull')";
 			$query[] = "INSERT IGNORE INTO `Config` (varname, varvalue, vartype, emptyok, is_hidden, is_userdefined, description) VALUES ('PERMISSION_DENIED_SHOW_CONTEXT', 'no', 'string', 'no', 'no', 'no', 'Show denial details (yes exposes security context)')";
-			$query[] = "UPDATE Config SET varvalue = '0.22.2' WHERE varname = 'DB_VERSION'";
+			$query[] = "UPDATE Config SET varvalue = '0.22.1.1' WHERE varname = 'DB_VERSION'";
 			break;
 		case 'dictionary':
 			$query = reloadDictionary();
